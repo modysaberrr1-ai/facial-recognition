@@ -1,17 +1,14 @@
 {
-  "source": "lfw",
+  "source": "local",
   "corrupt_images_skipped": 0,
   "filtered_out_classes": {},
-  "num_classes": 5,
-  "total_images": 726,
-  "min_images_per_class": 20,
-  "max_images_per_class": 530,
-  "mean_images_per_class": 145.2,
+  "num_classes": 2,
+  "total_images": 50,
+  "min_images_per_class": 25,
+  "max_images_per_class": 25,
+  "mean_images_per_class": 25.0,
   "per_class_counts": {
-    "George_W_Bush": 530,
-    "Gerhard_Schroeder": 109,
-    "Gloria_Macapagal_Arroyo": 44,
-    "Igor_Ivanov": 20,
-    "Tiger_Woods": 23
+    "abdoellaithy": 25,
+    "mody": 25
   }
 }

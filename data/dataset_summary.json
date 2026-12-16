@@ -2,14 +2,16 @@
   "source": "local",
   "corrupt_images_skipped": 0,
   "filtered_out_classes": {},
-  "num_classes": 3,
-  "total_images": 100,
+  "num_classes": 5,
+  "total_images": 200,
   "min_images_per_class": 25,
   "max_images_per_class": 50,
-  "mean_images_per_class": 33.33,
+  "mean_images_per_class": 40.0,
   "per_class_counts": {
     "abdoellaithy": 25,
     "beso": 25,
-    "mody": 50
+    "ehab": 50,
+    "mody": 50,
+    "ramadan": 50
   }
 }

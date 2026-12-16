@@ -76,6 +76,33 @@ DEFAULT_EXPERIMENTS: tuple[TuningExperiment, ...] = (
         batch_size=32,
         freeze_backbone=True,
     ),
+    TuningExperiment(
+        name="mobilenet_v2_finetuned",
+        model_name="mobilenet_v2",
+        learning_rate=1e-3,
+        dropout=0.4,
+        weight_decay=1e-4,
+        batch_size=16,
+        freeze_backbone=False,
+    ),
+    TuningExperiment(
+        name="resnet18_finetuned",
+        model_name="resnet18",
+        learning_rate=1e-3,
+        dropout=0.4,
+        weight_decay=1e-4,
+        batch_size=16,
+        freeze_backbone=False,
+    ),
+    TuningExperiment(
+        name="facenet_vggface2",
+        model_name="facenet",
+        learning_rate=1e-2,
+        dropout=0.2,
+        weight_decay=1e-4,
+        batch_size=32,
+        freeze_backbone=True,
+    ),
 )
 
 
@@ -264,6 +291,7 @@ def run_tuning_experiments(
                 "batch_size": exp.batch_size,
                 "train_acc": train_acc,
                 "val_acc": val_acc,
+                "val_loss": float(result["val"]["loss"]),
                 "test_acc": test_acc,
                 "test_macro_f1": float(result["test"]["macro_f1"]),
                 "best_epoch": result["best_epoch"],
@@ -273,7 +301,14 @@ def run_tuning_experiments(
             }
         )
 
-    rows.sort(key=lambda r: (float(r["val_acc"]), float(r["test_acc"])), reverse=True)
+    rows.sort(
+        key=lambda r: (
+            float(r["val_acc"]),
+            -float(r.get("val_loss", 0.0)),
+            float(r["test_acc"]),
+        ),
+        reverse=True,
+    )
     best_row = rows[0]
     table_md = format_tuning_table(rows)
 

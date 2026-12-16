@@ -1,44 +1,48 @@
+"""Real-time webcam face recognition demo using OpenCV and FacePredictor."""
+
+from __future__ import annotations
 
 import cv2
-import tempfile
-from pathlib import Path
 
 from src.predict import FacePredictor
 
 
-predictor = FacePredictor()
+def main() -> None:
+    """Run live webcam recognition loop until the user presses 'q'."""
+    predictor = FacePredictor()
+    camera = cv2.VideoCapture(0)
+    if not camera.isOpened():
+        print("Could not open camera")
+        return
 
-camera = cv2.VideoCapture(0)
-
-if not camera.isOpened():
-    print("Could not open camera")
-    exit()
-
-temp_dir = Path(tempfile.gettempdir())
-image_path = temp_dir / "webcam_frame.jpg"
-
-print("Press Q to quit")
-
-while True:
-
-    ret, frame = camera.read()
-
-    if not ret:
-        break
-
-    cv2.imwrite(str(image_path), frame)
+    print(f"Loaded checkpoint: {predictor.checkpoint_path}")
+    print("Press Q to quit")
 
     try:
-        results, output_path = predictor.predict_face(image_path)
-        frame = cv2.imread(output_path)
+        while True:
+            ret, frame = camera.read()
+            if not ret:
+                break
 
-    except ValueError:
-        pass
+            results, display_frame = predictor.predict_frame(frame)
+            if not results:
+                cv2.putText(
+                    display_frame,
+                    "No face detected",
+                    (15, 35),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.8,
+                    (0, 165, 255),
+                    2,
+                )
 
-    cv2.imshow("Face Recognition", frame)
+            cv2.imshow("Face Recognition", display_frame)
+            if cv2.waitKey(1) & 0xFF == ord("q"):
+                break
+    finally:
+        camera.release()
+        cv2.destroyAllWindows()
 
-    if cv2.waitKey(1) & 0xFF == ord("q"):
-        break
 
-camera.release()
-cv2.destroyAllWindows()
+if __name__ == "__main__":
+    main()

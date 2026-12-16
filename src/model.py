@@ -1,13 +1,19 @@
-"""Model definitions: custom CNN and transfer-learning backbones."""
+"""Model definitions: custom CNN, transfer-learning backbones, and FaceNet."""
 
 from __future__ import annotations
 
+import os
 from collections.abc import Sequence
+from pathlib import Path
 
+import torch
+import torch.nn.functional as F
 from torch import Tensor, nn
 from torchvision import models
 
-MODEL_NAMES: tuple[str, ...] = ("custom", "resnet18", "mobilenet_v2")
+from src.config import IMAGENET_MEAN, IMAGENET_STD, PROJECT_ROOT
+
+MODEL_NAMES: tuple[str, ...] = ("custom", "resnet18", "mobilenet_v2", "facenet")
 
 
 def _conv_block(in_channels: int, out_channels: int) -> nn.Sequential:
@@ -55,6 +61,77 @@ class FaceCNN(nn.Module):
         return self.classifier(self.pool(self.features(x)))
 
 
+class CosineClassifier(nn.Module):
+    """L2-normalized cosine similarity head for face embeddings."""
+
+    def __init__(
+        self,
+        in_features: int,
+        num_classes: int,
+        scale: float = 20.0,
+        dropout: float = 0.0,
+    ) -> None:
+        super().__init__()
+        self.dropout = nn.Dropout(dropout)
+        self.weight = nn.Parameter(torch.empty(num_classes, in_features))
+        nn.init.xavier_uniform_(self.weight)
+        self.scale = scale
+
+    def forward(self, embeddings: Tensor) -> Tensor:
+        feat_norm = F.normalize(self.dropout(embeddings), p=2, dim=1)
+        weight_norm = F.normalize(self.weight, p=2, dim=1)
+        return self.scale * F.linear(feat_norm, weight_norm)
+
+
+class FaceNetClassifier(nn.Module):
+    """FaceNet (InceptionResnetV1) backbone with a cosine prototype classifier."""
+
+    def __init__(
+        self,
+        num_classes: int,
+        pretrained: bool = True,
+        freeze_backbone: bool = True,
+        dropout: float = 0.2,
+        scale: float = 20.0,
+    ) -> None:
+        super().__init__()
+        if pretrained:
+            os.environ.setdefault("TORCH_HOME", str(PROJECT_ROOT / ".torch_cache"))
+        from facenet_pytorch import InceptionResnetV1
+
+        self.backbone = InceptionResnetV1(
+            pretrained="vggface2" if pretrained else None,
+            classify=False,
+        )
+        # Drop unused VGGFace2 classification head so pretrained=True/False share identical keys.
+        if hasattr(self.backbone, "logits"):
+            del self.backbone.logits
+        if pretrained and freeze_backbone:
+            self.backbone.requires_grad_(False)
+
+        self.register_buffer(
+            "imagenet_mean",
+            torch.tensor(IMAGENET_MEAN, dtype=torch.float32).view(1, 3, 1, 1),
+        )
+        self.register_buffer(
+            "imagenet_std",
+            torch.tensor(IMAGENET_STD, dtype=torch.float32).view(1, 3, 1, 1),
+        )
+        self.classifier = CosineClassifier(
+            in_features=512,
+            num_classes=num_classes,
+            scale=scale,
+            dropout=dropout,
+        )
+
+    def forward(self, x: Tensor) -> Tensor:
+        """Convert ImageNet-normalized inputs to ``[-1, 1]`` and classify embeddings."""
+        rgb_unit = (x * self.imagenet_std + self.imagenet_mean).clamp(0.0, 1.0)
+        facenet_in = rgb_unit * 2.0 - 1.0
+        embeddings = self.backbone(facenet_in)
+        return self.classifier(embeddings)
+
+
 def create_model(
     name: str,
     num_classes: int,
@@ -67,7 +144,7 @@ def create_model(
     Args:
         name: One of :data:`MODEL_NAMES`.
         num_classes: Number of people to classify.
-        pretrained: Load ImageNet weights (ignored by the custom CNN).
+        pretrained: Load pretrained weights (ignored by the custom CNN).
         freeze_backbone: Train only the new head. Applies only when
             ``pretrained`` is True, as frozen random weights cannot learn.
         dropout: Dropout probability in the classification head.
@@ -78,6 +155,14 @@ def create_model(
     key = name.lower().strip()
     if key == "custom":
         return FaceCNN(num_classes=num_classes, dropout=dropout)
+
+    if key == "facenet":
+        return FaceNetClassifier(
+            num_classes=num_classes,
+            pretrained=pretrained,
+            freeze_backbone=freeze_backbone,
+            dropout=min(dropout, 0.3),
+        )
 
     if key == "resnet18":
         weights = models.ResNet18_Weights.DEFAULT if pretrained else None

@@ -35,14 +35,21 @@ def test_custom_cnn_layer_order() -> None:
     ]
 
 
-@pytest.mark.parametrize("name", ["resnet18", "mobilenet_v2"])
+@pytest.mark.parametrize("name", ["resnet18", "mobilenet_v2", "facenet"])
 def test_frozen_backbone_trains_head_only(name: str, monkeypatch) -> None:
     # Skip the weight download; only the freezing behavior is under test.
+    import facenet_pytorch
     from torchvision import models
 
     for attr in ("resnet18", "mobilenet_v2"):
         original = getattr(models, attr)
         monkeypatch.setattr(models, attr, lambda weights, f=original: f(weights=None))
+    orig_irv1 = facenet_pytorch.InceptionResnetV1
+    monkeypatch.setattr(
+        facenet_pytorch,
+        "InceptionResnetV1",
+        lambda pretrained=None, classify=False: orig_irv1(pretrained=None, classify=classify),
+    )
 
     model = create_model(name, num_classes=4, pretrained=True)
     total, trainable = count_parameters(model)

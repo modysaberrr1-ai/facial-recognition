@@ -57,13 +57,28 @@ def resolve_checkpoint_path(
 
     candidates = (
         paths.models_dir / "best_cnn_model.pth",
-        paths.artifacts_dir / "custom_best.pt",
+        paths.artifacts_dir / "facenet_best.pt",
         paths.artifacts_dir / "resnet18_best.pt",
         paths.artifacts_dir / "mobilenet_v2_best.pt",
+        paths.artifacts_dir / "custom_best.pt",
     )
     for candidate in candidates:
         if candidate.exists():
             return candidate
+
+    tuning_report = paths.results_dir / "tuning_comparison.json"
+    if tuning_report.exists():
+        try:
+            payload = json.loads(tuning_report.read_text(encoding="utf-8"))
+            best_ckpt = Path(payload["best_experiment"]["checkpoint"])
+            if best_ckpt.exists():
+                return best_ckpt
+        except (KeyError, TypeError, ValueError):
+            pass
+
+    for tuning_ckpt in sorted((paths.artifacts_dir / "tuning").glob("*/*.pt")):
+        if tuning_ckpt.exists():
+            return tuning_ckpt
 
     searched = ", ".join(str(p) for p in candidates)
     raise FileNotFoundError(

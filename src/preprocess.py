@@ -50,7 +50,11 @@ class FaceDetector(Protocol):
 class HaarFaceDetector:
     """OpenCV Haar Cascade frontal face detector."""
 
-    def __init__(self, min_face_size: tuple[int, int] = (30, 30)) -> None:
+    def __init__(
+        self,
+        min_face_size: tuple[int, int] = (30, 30),
+        min_neighbors: int = 4,
+    ) -> None:
         cascade_path = (
             Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
         )
@@ -58,8 +62,10 @@ class HaarFaceDetector:
         if self._cascade.empty():
             raise RuntimeError(f"Failed to load Haar Cascade from {cascade_path}")
         self._min_face_size = min_face_size
+        self._min_neighbors = min_neighbors
 
-    def detect_largest_face(self, rgb_image: np.ndarray) -> BoundingBox | None:
+    def detect_all_faces(self, rgb_image: np.ndarray) -> list[BoundingBox]:
+        """Return ``[(x, y, w, h), ...]`` for all detected faces sorted largest-first."""
         img_h, img_w = rgb_image.shape[:2]
         gray = cv2.cvtColor(rgb_image, cv2.COLOR_RGB2GRAY)
         gray = cv2.equalizeHist(gray)
@@ -71,22 +77,25 @@ class HaarFaceDetector:
         faces = self._cascade.detectMultiScale(
             padded,
             scaleFactor=1.05,
-            minNeighbors=4,
+            minNeighbors=self._min_neighbors,
             minSize=self._min_face_size,
         )
-        if len(faces) == 0:
-            return None
+        boxes: list[BoundingBox] = []
+        for px, py, pw, ph in faces:
+            x1 = max(0, int(px) - pad)
+            y1 = max(0, int(py) - pad)
+            x2 = min(img_w, int(px + pw) - pad)
+            y2 = min(img_h, int(py + ph) - pad)
+            w = x2 - x1
+            h = y2 - y1
+            if w > 0 and h > 0:
+                boxes.append((x1, y1, w, h))
+        boxes.sort(key=lambda b: b[2] * b[3], reverse=True)
+        return boxes
 
-        px, py, pw, ph = max(faces, key=lambda box: int(box[2]) * int(box[3]))
-        x1 = max(0, int(px) - pad)
-        y1 = max(0, int(py) - pad)
-        x2 = min(img_w, int(px + pw) - pad)
-        y2 = min(img_h, int(py + ph) - pad)
-        w = x2 - x1
-        h = y2 - y1
-        if w <= 0 or h <= 0:
-            return None
-        return x1, y1, w, h
+    def detect_largest_face(self, rgb_image: np.ndarray) -> BoundingBox | None:
+        boxes = self.detect_all_faces(rgb_image)
+        return boxes[0] if boxes else None
 
 
 class MTCNNFaceDetector:
@@ -108,22 +117,30 @@ class MTCNNFaceDetector:
             device=device,
         )
 
-    def detect_largest_face(self, rgb_image: np.ndarray) -> BoundingBox | None:
+    def detect_all_faces(self, rgb_image: np.ndarray) -> list[BoundingBox]:
+        """Return ``[(x, y, w, h), ...]`` for all detected faces sorted largest-first."""
         pil_img = Image.fromarray(rgb_image)
         boxes, _ = self._detector.detect(pil_img)
         if boxes is None or len(boxes) == 0:
-            return None
+            return []
 
-        best_box = max(
-            boxes,
-            key=lambda b: max(0.0, float(b[2] - b[0])) * max(0.0, float(b[3] - b[1])),
-        )
-        x1, y1, x2, y2 = (int(round(coord)) for coord in best_box)
-        w = max(0, x2 - x1)
-        h = max(0, y2 - y1)
-        if w == 0 or h == 0:
-            return None
-        return x1, y1, w, h
+        result: list[BoundingBox] = []
+        img_h, img_w = rgb_image.shape[:2]
+        for box in boxes:
+            x1 = max(0, int(round(float(box[0]))))
+            y1 = max(0, int(round(float(box[1]))))
+            x2 = min(img_w, int(round(float(box[2]))))
+            y2 = min(img_h, int(round(float(box[3]))))
+            w = x2 - x1
+            h = y2 - y1
+            if w > 0 and h > 0:
+                result.append((x1, y1, w, h))
+        result.sort(key=lambda b: b[2] * b[3], reverse=True)
+        return result
+
+    def detect_largest_face(self, rgb_image: np.ndarray) -> BoundingBox | None:
+        boxes = self.detect_all_faces(rgb_image)
+        return boxes[0] if boxes else None
 
 
 def create_face_detector(
@@ -390,9 +407,11 @@ def build_transforms(
         [
             transforms.Resize(image_size),
             transforms.RandomHorizontalFlip(p=0.5),
-            transforms.RandomRotation(degrees=15),
+            transforms.RandomAffine(
+                degrees=15, translate=(0.06, 0.06), scale=(0.85, 1.15)
+            ),
             transforms.ColorJitter(
-                brightness=0.2, contrast=0.2, saturation=0.2, hue=0.05
+                brightness=0.3, contrast=0.3, saturation=0.25, hue=0.05
             ),
             transforms.ToTensor(),
             transforms.Normalize(mean=mean, std=std),

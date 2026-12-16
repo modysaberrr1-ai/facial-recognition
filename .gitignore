@@ -18,6 +18,7 @@ data/processed/*
 data/dataset_summary.json
 artifacts/
 results/
+.torch_cache/
 *.pt
 *.pth
 *.onnx
